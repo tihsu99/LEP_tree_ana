@@ -17,7 +17,7 @@ class MissingMassCalculator:
     ):
 
         self.phi_grid_points = phi_grid_points
-        self.phi_search_range = phi_search_range * np.pi
+        self.phi_search_range = phi_search_range
         self.M_tau = 1.777  # GeV
         self.hist_array = hist_array
         self.sigma_ET = sigma_ET
