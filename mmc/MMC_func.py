@@ -17,7 +17,7 @@ class MissingMassCalculator:
     ):
 
         self.phi_grid_points = phi_grid_points
-        self.phi_search_range = phi_search_range * np.pi
+        self.phi_search_range = phi_search_range
         self.M_tau = 1.777  # GeV
         self.hist_array = hist_array
         self.sigma_ET = sigma_ET
@@ -64,7 +64,6 @@ class MissingMassCalculator:
             plt.tight_layout()
             plt.show()
 
-
     def P_deltaR(self, delta_R: np.ndarray, p_tau: np.ndarray, is_tau_1: bool):
         # TODO: Implement vectorized version of P_deltaR using get_ptau_bin_id and direct indexing into hist_array
         # TODO: Then compute the mixture PDF for all events and candidates at once using broadcasting
@@ -94,9 +93,10 @@ class MissingMassCalculator:
         # h = np.array([[p["h"] for p in row] for row in param_array])
 
         # # Compute vectorized probability
-        # return mixture_pdf(delta_R, w, mu, sigma, h, A, B)
+        #return mixture_pdf(delta_R, w, mu, sigma, h, A, B)
+        pass
 
-    def event_likelihood(self, delta_R1: np.ndarray, p_tau1: np.ndarray, delta_R2: np.ndarray, p_tau2: np.ndarray):
+    def event_likelihood(self, delta_R1: np.ndarray, p_tau1: np.ndarray,delta_R2: np.ndarray, p_tau2: np.ndarray):
         """Vectorized version of event_likelihood using NumPy broadcasting."""
 
         # Create a mask for NaN values
