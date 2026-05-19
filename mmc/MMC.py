@@ -121,18 +121,19 @@ class MMC:
         """
         from mmc.mmc_lephad import MMCLepHad
 
+        # Parse (hadron-side, lepton-flavor) from the region name. The lepton
+        # flavor must come from the e/mu token, not from the leftover suffix:
+        # e.g. 'erho' is (electron-on-a, rho-on-b), so lep_flavor='e' (not 'rho').
         if region_name.startswith('pi'):
-            had_on_a = True
-            lep_flavor = region_name[2:]
+            had_on_a, lep_flavor = True, region_name[2:]
         elif region_name.startswith('rho'):
-            had_on_a = True
-            lep_flavor = region_name[3:]
-        elif region_name.startswith('e'):
-            had_on_a = False
-            lep_flavor = region_name[1:]
+            had_on_a, lep_flavor = True, region_name[3:]
         elif region_name.startswith('mu'):
-            had_on_a = False
-            lep_flavor = region_name[2:]
+            had_on_a, lep_flavor = False, 'mu'
+        elif region_name.startswith('e'):
+            had_on_a, lep_flavor = False, 'e'
+        else:
+            raise ValueError(f"Unknown lephad region {region_name}")
 
         lep_pdf = self.pdfs['electron'] if lep_flavor == 'e' else self.pdfs['muon']
         engine = MMCLepHad(lep_hist_array=lep_pdf, sqrt_s=cme)
