@@ -72,7 +72,8 @@ def filter_event(events: ak.Array, filter_log_dict: dict, is_Ztautau=False):
     lepton_channel_selections = {
         'mumu': LepLepSelections.MuMuSelection(),
         'ee': LepLepSelections.EESelection(),
-        'emu': LepLepSelections.MuESelection(),
+        'emu': LepLepSelections.EMuSelection(),  # e+ mu- (lead_a is electron)
+        'mue': LepLepSelections.MuESelection(),  # mu+ e- (lead_a is muon)
     }
     for channel, selection in lepton_channel_selections.items():
         flag_passes = apply_selection(raw_events, filter_log_dict, selection, flag_passes_leplep)

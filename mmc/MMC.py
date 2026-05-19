@@ -53,13 +53,13 @@ class MMC:
             masks = [np.ones(num_events, dtype=bool)]
             pdf_list = [(self.pdfs['muon'], self.pdfs['muon'])]
         elif region_name == 'emu':
-            is_a_e = ak.to_numpy(events['lead_a_is_electron'])
-            is_a_mu = ak.to_numpy(events['lead_a_is_muon'])
-            masks = [is_a_e, is_a_mu]
-            pdf_list = [
-                (self.pdfs['electron'], self.pdfs['muon']),
-                (self.pdfs['muon'], self.pdfs['electron'])
-            ]
+            # e+ on a, mu- on b -- one fixed PDF pair (electron-side a, muon-side b).
+            masks = [np.ones(num_events, dtype=bool)]
+            pdf_list = [(self.pdfs['electron'], self.pdfs['muon'])]
+        elif region_name == 'mue':
+            # mu+ on a, e- on b -- mirror of emu.
+            masks = [np.ones(num_events, dtype=bool)]
+            pdf_list = [(self.pdfs['muon'], self.pdfs['electron'])]
         elif region_name in {'pie', 'epi', 'pimu', 'mupi',
                              'rhoe', 'erho', 'rhomu', 'murho'}:
             # Lephad regions: hadronic side is determined by the algebraic
