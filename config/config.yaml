@@ -11,6 +11,7 @@ GlobalConfigs:
     - "ee"
     - "mumu"
     - "emu"
+    - "mue"
     - "pie"
     - "epi"
     - "pimu"
@@ -141,7 +142,8 @@ Processors:
       rhopi: ["Ztautau_rhopi"]
       ee: ["Ztautau_ee"]
       mumu: ["Ztautau_mumu"]
-      emu: ["Ztautau_emu", "Ztautau_mue"]
+      emu: ["Ztautau_emu"]
+      mue: ["Ztautau_mue"]
       pie:  ["Ztautau_pie"]
       epi:  ["Ztautau_epi"]
       pimu:  ["Ztautau_pimu"]
@@ -161,6 +163,7 @@ Processors:
   #     - "ee"
   #     - "mumu"
   #     - "emu"
+  #     - "mue"
   #     - "pie"
   #     - "epi"
   #     - "pimu"

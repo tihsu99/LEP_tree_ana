@@ -72,7 +72,8 @@ def filter_event(events: ak.Array, filter_log_dict: dict, is_Ztautau=False):
     lepton_channel_selections = {
         'mumu': LepLepSelections.MuMuSelection(),
         'ee': LepLepSelections.EESelection(),
-        'emu': LepLepSelections.MuESelection(),
+        'emu': LepLepSelections.EMuSelection(),  # e+ mu- (lead_a is electron)
+        'mue': LepLepSelections.MuESelection(),  # mu+ e- (lead_a is muon)
     }
     for channel, selection in lepton_channel_selections.items():
         flag_passes = apply_selection(raw_events, filter_log_dict, selection, flag_passes_leplep)
@@ -88,8 +89,15 @@ def filter_event(events: ak.Array, filter_log_dict: dict, is_Ztautau=False):
         flags[region_name] = flag_passes_lephad
 
     # Zll control region (Z->ll on shell) and its zee / zmumu sub-regions.
+    # Parented on the baseline cumulative flag *before* the tau-specific cuts
+    # (2-prong topology, isolation_angle > 160, E_rad/P_rad < 1). The full
+    # baseline rejects on-shell Z->ll because Z->ll has P_rad ~= sqrt(2) > 1
+    # and isolation_angle ~= 180; using `baseline_cut_3` (through charged_E)
+    # keeps the multiplicity / leading-particle quality / charged-energy cuts
+    # while letting the Zll-specific cuts handle the rest.
+    flag_passes_zll_parent = raw_events['baseline_cut_3']
     zll_selection = ZllSelections.ZllSelection()
-    flag_passes_zll = apply_selection(raw_events, filter_log_dict, zll_selection, flag_passes_baseline)
+    flag_passes_zll = apply_selection(raw_events, filter_log_dict, zll_selection, flag_passes_zll_parent)
     raw_events['zll_cut'] = flag_passes_zll
     flags['zll'] = flag_passes_zll
     for channel, selection in (('zee', ZllSelections.ZeeSelection()),
