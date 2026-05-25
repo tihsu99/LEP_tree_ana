@@ -28,6 +28,7 @@ if __name__ == "__main__":
     os.makedirs(output_dir, exist_ok=True)
 
     hadhad_selections = ['baseline', 'hadhad']
+    lephad_selections = ['baseline']
     leplep_selections = ['baseline', 'leplep']
     all_selections = list(map_selections_to_class.keys())
     map_channel_to_cutflow = {
@@ -37,11 +38,11 @@ if __name__ == "__main__":
         'ee': ([33], leplep_selections + ['ee']),
         'mumu': ([44], leplep_selections + ['mumu']),
 
-        'pirho': ([12, 21], leplep_selections + ['pirho or rhopi']),
-        'pie': ([13, 31], leplep_selections + ['pie or epi']),
-        'pimu': ([14, 41], leplep_selections + ['pimu or mupi']),
-        'rhoe': ([23, 32], leplep_selections + ['rhoe or erho']),
-        'rhomu': ([24, 42], leplep_selections + ['rhomu or murho']),
+        'pirho': ([12, 21], lephad_selections + ['pirho or rhopi']),
+        'pie': ([13, 31], lephad_selections + ['pie or epi']),
+        'pimu': ([14, 41], lephad_selections + ['pimu or mupi']),
+        'rhoe': ([23, 32], lephad_selections + ['rhoe or erho']),
+        'rhomu': ([24, 42], lephad_selections + ['rhomu or murho']),
         'emu': ([34, 43], leplep_selections + ['emu']),
         'others': ([15,25,35,45,55,51,52,53,54], [])
     }
@@ -50,7 +51,7 @@ if __name__ == "__main__":
 
     for channel, (event_category, selection_names) in map_channel_to_cutflow.items():
         print(f"Processing channel: {channel}")
-        channel_selection = np.ones(len(raw_ztautau_events), dtype=bool)
+        channel_selection = np.zeros(len(raw_ztautau_events), dtype=bool)
         for category in event_category:
             channel_selection = channel_selection | (raw_ztautau_events['event_category'] == category)
         events = raw_ztautau_events[channel_selection]
