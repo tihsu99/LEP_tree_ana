@@ -130,7 +130,7 @@ def process_input_file(args):
     )
     events['Part_isGood'] = (
         (events['Part_isGood'] == 1)
-        & (part_abscosth < 0.732)
+        & (part_abscosth < 0.732) # perhaps could be removed. It originated from articles like 10.1140/epjc/s2004-01948-4
         & (part_abscosth > 0.035)
     )
 
