@@ -16,6 +16,7 @@ class NuisanceParameterSpec:
     bounds: tuple[float, float] = (0.0, 2.0)
     fit: bool = False
     constraint_sigma: float | None = None
+    constraint_type: str | None = "gaussian"
 
 
 @dataclass(frozen=True)
@@ -127,6 +128,8 @@ class SinglePOIFitter:
 
     The detector/model-specific prediction is intentionally supplied as a
     callback so this class stays as a small statistical fitting helper.
+    Gaussian-constrained nuisance parameters, including per-bin MC-stat gamma
+    terms provided by the caller, are handled through `nuisance_parameter_specs`.
     """
 
     def __init__(
@@ -316,10 +319,10 @@ class SinglePOIFitter:
         )
 
         for name, spec in self.nuisance_parameter_specs.items():
-            if spec.constraint_sigma is None or spec.constraint_sigma <= 0:
-                continue
-            pull = (nuisance_values[name] - spec.initial_value) / spec.constraint_sigma
-            neg2_log_likelihood += float(pull**2)
+            neg2_log_likelihood += self.constraint_neg2_log_likelihood(
+                nuisance_values[name],
+                spec,
+            )
         return neg2_log_likelihood
 
     @staticmethod
@@ -336,6 +339,63 @@ class SinglePOIFitter:
             observed_values[nonzero] / expected_values[nonzero]
         )
         return float(2.0 * np.sum(terms))
+
+    @staticmethod
+    def gaussian_constraint_neg2_log_likelihood(
+        parameter_value,
+        parameter_central_value,
+        constraint_sigma,
+    ):
+        if constraint_sigma is None or constraint_sigma <= 0:
+            return 0.0
+        pull = (parameter_value - parameter_central_value) / constraint_sigma
+        return float(pull**2)
+
+    @staticmethod
+    def gamma_constraint_neg2_log_likelihood(
+        gamma_value,
+        parameter_initial_value,
+        constraint_sigma,
+    ):
+        if constraint_sigma is None or constraint_sigma <= 0:
+            return 0.0
+        if gamma_value <= 0 or parameter_initial_value <= 0:
+            return 1e100
+        assert parameter_initial_value == 1.0, "The gamma constraint implementation currently assumes the initial value is 1.0, but got {}".format(parameter_initial_value)
+
+        beta = 1 / (constraint_sigma ** 2)
+        # Poisson(beta | gamma*beta) with beta = 1/rel_unc^2 leads to this form of the constraint on gamma
+        # -(logL - logL(1)) = beta * gamma - beta * log(gamma*beta) + const = beta * (gamma - 1 - log(gamma))
+        return float(
+            2.0
+            * beta
+            * (
+                gamma_value
+                - 1
+                - np.log(gamma_value)
+            )
+        )
+
+    @classmethod
+    def constraint_neg2_log_likelihood(cls, parameter_value, spec):
+        constraint_type = (
+            "gaussian"
+            if spec.constraint_type is None
+            else str(spec.constraint_type).strip().lower()
+        )
+        if constraint_type == "gaussian":
+            return cls.gaussian_constraint_neg2_log_likelihood(
+                parameter_value,
+                spec.initial_value,
+                spec.constraint_sigma,
+            )
+        if constraint_type == "gamma":
+            return cls.gamma_constraint_neg2_log_likelihood(
+                parameter_value,
+                spec.initial_value,
+                spec.constraint_sigma,
+            )
+        raise ValueError(f"Unknown nuisance constraint type: {spec.constraint_type}")
 
     def unpack_parameters(self, x):
         values = np.asarray(x, dtype=float)
