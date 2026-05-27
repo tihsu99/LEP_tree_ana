@@ -136,6 +136,14 @@ Processors:
 
   QIProcessor:
     output_dir_name: "QI_analysis"
+    # Unfolding uncertainty estimation method:
+    #   "analytic"  — use RooUnfold's internal error propagation (default)
+    #   "bootstrap" — use Poisson-toy bootstrap σ (recommended; see
+    #                 scripts/bootstrap_scan/PRESENTATION.md for details)
+    # uncertainty_method: "bootstrap"
+    # n_bootstrap_toys: 500        # number of Poisson toys (default: 500)
+    # unfold_niter: 2              # Bayes iterations (default: 4)
+    # bootstrap_seed: 12345        # RNG seed for reproducibility
     dict_region_to_signals:
       pipi: ["Ztautau_pipi"]
       pirho: ["Ztautau_pirho"]
