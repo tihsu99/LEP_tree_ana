@@ -116,6 +116,7 @@ Processors:
 
   ForwardFoldingProcessor:
     output_dir_name: "ForwardFoldingProcessor"
+    do_validation_region: True
     dict_region_to_signals:
       pipi: ["Ztautau_pipi", "Ztautau_pirho", "Ztautau_rhopi"]
       pirho: ["Ztautau_pirho", "Ztautau_rhorho"]
