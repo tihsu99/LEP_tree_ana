@@ -131,6 +131,9 @@ class SinglePOIFitter:
     callback so this class stays as a small statistical fitting helper.
     Gaussian-constrained nuisance parameters, including per-bin MC-stat gamma
     terms provided by the caller, are handled through `nuisance_parameter_specs`.
+    For sample-based correlated nuisance parameters, repeated specs may share
+    the same `name`; the shared fitted parameter follows Gaus(0,1), while each
+    individual spec carries the sample-specific effect size.
     """
 
     def __init__(
@@ -151,8 +154,9 @@ class SinglePOIFitter:
         self.poi_name = poi_name
         self.nominal_poi_value = float(nominal_poi_value)
         self.poi_bounds = tuple(poi_bounds)
-        self.nuisance_parameter_specs = OrderedDict(
-            (spec.name, spec) for spec in nuisance_parameter_specs
+        self.nuisance_parameter_specs = list(nuisance_parameter_specs)
+        self.parameter_specs = self.build_parameter_specs_by_name(
+            self.nuisance_parameter_specs
         )
         self.data_values = np.asarray(data_values, dtype=float)
         self.data_errors = np.asarray(data_errors, dtype=float)
@@ -167,13 +171,13 @@ class SinglePOIFitter:
         )
 
         self.floating_np_names = [
-            name for name, spec in self.nuisance_parameter_specs.items() if spec.fit
+            name for name, spec in self.parameter_specs.items() if spec.fit
         ]
         self.prefit = FitParameterSnapshot(
             pois=OrderedDict([(self.poi_name, self.nominal_poi_value)]),
             nuisance_parameters=OrderedDict(
                 (name, spec.initial_value)
-                for name, spec in self.nuisance_parameter_specs.items()
+                for name, spec in self.parameter_specs.items()
             ),
         )
 
@@ -285,7 +289,7 @@ class SinglePOIFitter:
         x0 = [self.nominal_poi_value]
         bounds = [self.poi_bounds]
         for name in self.floating_np_names:
-            spec = self.nuisance_parameter_specs[name]
+            spec = self.parameter_specs[name]
             x0.append(float(spec.initial_value))
             bounds.append(tuple(spec.bounds))
 
@@ -319,7 +323,7 @@ class SinglePOIFitter:
             expected_values,
         )
 
-        for name, spec in self.nuisance_parameter_specs.items():
+        for name, spec in self.parameter_specs.items():
             neg2_log_likelihood += self.constraint_neg2_log_likelihood(
                 nuisance_values[name],
                 spec,
@@ -398,12 +402,60 @@ class SinglePOIFitter:
             )
         raise ValueError(f"Unknown nuisance constraint type: {spec.constraint_type}")
 
+    @staticmethod
+    def merge_parameter_specs(specs):
+        representative_spec = specs[0]
+        lower_bound = max(float(spec.bounds[0]) for spec in specs)
+        upper_bound = min(float(spec.bounds[1]) for spec in specs)
+        if lower_bound > upper_bound:
+            raise ValueError(
+                f"Incompatible bounds for nuisance parameter '{representative_spec.name}'."
+            )
+
+        constraint_type = (
+            "gaussian"
+            if representative_spec.constraint_type is None
+            else str(representative_spec.constraint_type).strip().lower()
+        )
+        is_sample_based_gaussian = (
+            constraint_type == "gaussian"
+            and any(len(spec.samples) > 0 for spec in specs)
+        )
+
+        initial_value = 0.0 if is_sample_based_gaussian else float(representative_spec.initial_value)
+        if initial_value < lower_bound or initial_value > upper_bound:
+            raise ValueError(
+                f"Initial value {initial_value} for nuisance parameter "
+                f"'{representative_spec.name}' is outside the merged bounds "
+                f"{(lower_bound, upper_bound)}."
+            )
+
+        return NuisanceParameterSpec(
+            name=representative_spec.name,
+            initial_value=initial_value,
+            bounds=(lower_bound, upper_bound),
+            fit=any(bool(spec.fit) for spec in specs),
+            constraint_sigma=1.0 if is_sample_based_gaussian else representative_spec.constraint_sigma,
+            constraint_type="gaussian" if is_sample_based_gaussian else representative_spec.constraint_type,
+        )
+
+    @classmethod
+    def build_parameter_specs_by_name(cls, nuisance_parameter_specs):
+        parameter_specs = OrderedDict()
+        grouped_specs = OrderedDict()
+        for spec in nuisance_parameter_specs:
+            grouped_specs.setdefault(spec.name, []).append(spec)
+
+        for name, specs in grouped_specs.items():
+            parameter_specs[name] = cls.merge_parameter_specs(specs)
+        return parameter_specs
+
     def unpack_parameters(self, x):
         values = np.asarray(x, dtype=float)
         poi_value = float(values[0])
         nuisance_values = OrderedDict(
             (name, float(spec.initial_value))
-            for name, spec in self.nuisance_parameter_specs.items()
+            for name, spec in self.parameter_specs.items()
         )
         for idx, name in enumerate(self.floating_np_names, start=1):
             nuisance_values[name] = float(values[idx])
@@ -413,17 +465,17 @@ class SinglePOIFitter:
         if len(self.floating_np_names) == 0:
             return float(self.objective([poi_value])), OrderedDict(
                 (name, float(spec.initial_value))
-                for name, spec in self.nuisance_parameter_specs.items()
+                for name, spec in self.parameter_specs.items()
             )
 
         if start_nuisance_values is None:
             start_nuisance_values = OrderedDict(
-                (name, self.nuisance_parameter_specs[name].initial_value)
+                (name, self.parameter_specs[name].initial_value)
                 for name in self.floating_np_names
             )
         x0 = [start_nuisance_values[name] for name in self.floating_np_names]
         bounds = [
-            tuple(self.nuisance_parameter_specs[name].bounds)
+            tuple(self.parameter_specs[name].bounds)
             for name in self.floating_np_names
         ]
 
@@ -439,7 +491,7 @@ class SinglePOIFitter:
         )
         nuisance_values = OrderedDict(
             (name, float(spec.initial_value))
-            for name, spec in self.nuisance_parameter_specs.items()
+            for name, spec in self.parameter_specs.items()
         )
         for idx, name in enumerate(self.floating_np_names):
             nuisance_values[name] = float(result.x[idx])
