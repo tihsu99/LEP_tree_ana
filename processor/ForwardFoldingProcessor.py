@@ -90,13 +90,13 @@ class ForwardFoldingProcessor(BaseProcessor):
     def build_nuisance_parameter_specs(self, nuisance_config):
         if nuisance_config is None:
             nuisance_config = {
-                "norm_all": {"initial_value": 1.0, "bounds": (0.5, 1.5), "fit": True, 'constraint_sigma': 0.2, samples=('all',)},
-                "norm_Ztautau": {"initial_value": 1.0, "bounds": (0.5, 1.5), "fit": True, 'constraint_sigma': 0.2, samples=('Ztautau',)},
-                "norm_Zll": {"initial_value": 1.0, "bounds": (0.5, 1.5), "fit": True, 'constraint_sigma': 0.2, samples=('Zll',)},
-                "norm_Zqq": {"initial_value": 1.0, "bounds": (0.5, 1.5), "fit": True, 'constraint_sigma': 0.2, samples=('Zqq',)},
-                "br_unc_Ztautau_pipi": {"initial_value": 1.0, "bounds": (0.0, 2.0), "fit": True, 'constraint_sigma': 0.1, samples=('Ztautau_pipi',)},
-                "br_unc_Ztautau_pirho": {"initial_value": 1.0, "bounds": (0.0, 2.0), "fit": True, 'constraint_sigma': 0.1, samples=('Ztautau_pirho', 'Ztautau_rhopi')},
-                "br_unc_Ztautau_mumu": {"initial_value": 1.0, "bounds": (0.0, 2.0), "fit": True, 'constraint_sigma': 0.1, samples=('Ztautau_mumu',)},
+                "norm_all": {"initial_value": 1.0, "bounds": (0.5, 1.5), "fit": True, 'constraint_sigma': 0.2, "samples": ('all',)},
+                "norm_Ztautau": {"initial_value": 1.0, "bounds": (0.5, 1.5), "fit": True, 'constraint_sigma': 0.2, "samples": ('Ztautau',)},
+                "norm_Zll": {"initial_value": 1.0, "bounds": (0.5, 1.5), "fit": True, 'constraint_sigma': 0.2, "samples": ('Zll',)},
+                "norm_Zqq": {"initial_value": 1.0, "bounds": (0.5, 1.5), "fit": True, 'constraint_sigma': 0.2, "samples": ('Zqq',)},
+                "br_unc_Ztautau_pipi": {"initial_value": 1.0, "bounds": (0.0, 2.0), "fit": True, 'constraint_sigma': 0.1, "samples": ('Ztautau_pipi',)},
+                "br_unc_Ztautau_pirho": {"initial_value": 1.0, "bounds": (0.0, 2.0), "fit": True, 'constraint_sigma': 0.1, "samples": ('Ztautau_pirho', 'Ztautau_rhopi')},
+                "br_unc_Ztautau_mumu": {"initial_value": 1.0, "bounds": (0.0, 2.0), "fit": True, 'constraint_sigma': 0.1, "samples": ('Ztautau_mumu',)},
             }
 
         specs = []
