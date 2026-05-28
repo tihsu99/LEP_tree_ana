@@ -17,6 +17,7 @@ class NuisanceParameterSpec:
     fit: bool = False
     constraint_sigma: float | None = None
     constraint_type: str | None = "gaussian"
+    samples: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

@@ -90,32 +90,38 @@ class ForwardFoldingProcessor(BaseProcessor):
     def build_nuisance_parameter_specs(self, nuisance_config):
         if nuisance_config is None:
             nuisance_config = {
-                "norm_signal": {"initial_value": 1.0, "bounds": (0.0, 2.0), "fit": False},
-                "norm_background": {"initial_value": 1.0, "bounds": (0.0, 2.0), "fit": False},
-                "norm_Ztautau_pipi": {"initial_value": 1.0, "bounds": (0.0, 2.0), "fit": True, 'constraint_sigma': 0.1},
-                "norm_Ztautau_pirho": {"initial_value": 1.0, "bounds": (0.0, 2.0), "fit": True, 'constraint_sigma': 0.1},
-                "norm_Ztautau_rhopi": {"initial_value": 1.0, "bounds": (0.0, 2.0), "fit": True, 'constraint_sigma': 0.1},
-                "norm_Ztautau_mumu": {"initial_value": 1.0, "bounds": (0.0, 2.0), "fit": True, 'constraint_sigma': 0.1},
+                "norm_all": {"initial_value": 1.0, "bounds": (0.5, 1.5), "fit": True, 'constraint_sigma': 0.2, samples=('all',)},
+                "norm_Ztautau": {"initial_value": 1.0, "bounds": (0.5, 1.5), "fit": True, 'constraint_sigma': 0.2, samples=('Ztautau',)},
+                "norm_Zll": {"initial_value": 1.0, "bounds": (0.5, 1.5), "fit": True, 'constraint_sigma': 0.2, samples=('Zll',)},
+                "norm_Zqq": {"initial_value": 1.0, "bounds": (0.5, 1.5), "fit": True, 'constraint_sigma': 0.2, samples=('Zqq',)},
+                "br_unc_Ztautau_pipi": {"initial_value": 1.0, "bounds": (0.0, 2.0), "fit": True, 'constraint_sigma': 0.1, samples=('Ztautau_pipi',)},
+                "br_unc_Ztautau_pirho": {"initial_value": 1.0, "bounds": (0.0, 2.0), "fit": True, 'constraint_sigma': 0.1, samples=('Ztautau_pirho', 'Ztautau_rhopi')},
+                "br_unc_Ztautau_mumu": {"initial_value": 1.0, "bounds": (0.0, 2.0), "fit": True, 'constraint_sigma': 0.1, samples=('Ztautau_mumu',)},
             }
 
         specs = []
-        for name, cfg in nuisance_config.items():
-            if cfg is None:
-                cfg = {}
-            specs.append(
-                NuisanceParameterSpec(
-                    name=name,
-                    initial_value=float(cfg.get("initial_value", cfg.get("initial", 1.0))),
-                    bounds=tuple(cfg.get("bounds", (0.0, 2.0))),
-                    fit=bool(cfg.get("fit", False)),
-                    constraint_sigma=(
-                        None
-                        if cfg.get("constraint_sigma", cfg.get("sigma")) is None
-                        else float(cfg.get("constraint_sigma", cfg.get("sigma")))
-                    ),
-                    constraint_type=cfg.get("constraint_type", "gaussian"),
+        for name, cfgs in nuisance_config.items():
+            if cfgs is None:
+                cfgs = []
+            if type(cfgs) is not list:
+                cfgs = [cfgs]
+            for cfg in cfgs:
+                specs.append(
+                    NuisanceParameterSpec(
+                        name=name,
+                        initial_value=float(cfg.get("initial_value", cfg.get("initial", 1.0))),
+                        bounds=tuple(cfg.get("bounds", (0.0, 2.0))),
+                        fit=bool(cfg.get("fit", False)),
+                        constraint_sigma=(
+                            None
+                            if cfg.get("constraint_sigma", cfg.get("sigma")) is None
+                            else float(cfg.get("constraint_sigma", cfg.get("sigma")))
+                        ),
+                        constraint_type=cfg.get("constraint_type", "gaussian"),
+                        samples=cfg.get("samples", ()),
+                    )
                 )
-            )
+            
         return specs
 
     def get_binned_observable(self, var, events):
@@ -129,22 +135,28 @@ class ForwardFoldingProcessor(BaseProcessor):
         folded.SetDirectory(0)
         return folded
 
+    def get_sample_scale_factor(self, sample_name, nuisance_parameters):
+        sf = 1.0
+        ...
+        return sf
+
+    def build_expected_bkg_hist(self, h_bkg_dict, nuisance_parameters):
+        expected = None
+        ...
+
+
     def build_expected_signal_hist(self, region, signal_names, branching_ratios, event_categories, var, parameter_value, nuisance_parameters):
         expected = None
 
-        global_signal_norm = nuisance_parameters.get("norm_signal", 1.0)
         for idx, signal_name in enumerate(signal_names):
             branching_ratio = branching_ratios[idx]
-            signal_norm = global_signal_norm * nuisance_parameters.get(
-                f"norm_{signal_name}",
-                1.0,
-            )
+            sample_norm = self.get_sample_scale_factor(signal_name, nuisance_parameters)
 
             # Build truth template specific to this signal's analyzing power and branching ratio
             truth_hist, _ = ob.get_theoretical_distribution(
                 var_name=var,
                 signal_category=event_categories[idx],
-                norm=self.expected_yields_truth_region * branching_ratio * signal_norm,
+                norm=self.expected_yields_truth_region * branching_ratio * sample_norm,
                 bin_edges=self.bin_edges,
                 bc_value=parameter_value,
             )
@@ -161,7 +173,7 @@ class ForwardFoldingProcessor(BaseProcessor):
                 f"h_ff_{region}_{signal_name}_{var}_{parameter_value:.5f}",
             )
             h_fake = response_matrix.Hfakes()
-            h_fake.Scale(signal_norm)
+            h_fake.Scale(sample_norm)
             folded.Add(h_fake)
             # Set folded histogram errors to the fake histogram errors to account for MC stat uncertainty in the folding (TODO: consider other sources of uncertainty in the folding, e.g. response matrix modeling uncertainty)
             for i in range(folded.GetNbinsX()):
@@ -189,7 +201,8 @@ class ForwardFoldingProcessor(BaseProcessor):
 
     def get_region_events(self, dl_dict, region, signal_names):
         signal_events = OrderedDict((signal_name, []) for signal_name in signal_names)
-        background_events, data_events = [], []
+        background_events = {}
+        data_events = []
 
         for dl_name, dl in dl_dict.items():
             events = dl.data[region]
@@ -207,7 +220,7 @@ class ForwardFoldingProcessor(BaseProcessor):
             if is_signal:
                 signal_events[dl_name].append(events)
             elif is_mc:
-                background_events.append(events)
+                background_events.setdefault(dl_name, []).append(events)
 
             if (dl.is_data and not self.asimov_data) or (self.asimov_data and is_mc):
                 data_events.append(events)
@@ -261,7 +274,7 @@ class ForwardFoldingProcessor(BaseProcessor):
         var,
         parameter_value,
         nuisance_parameters,
-        h_bkg,
+        h_bkg_dict,
     ):
         bc_name = ob.get_bc_name_from_variable_name(var)
         branching_ratios, event_categories = self.get_signal_model_inputs(signal_names, bc_name)
@@ -414,7 +427,7 @@ class ForwardFoldingProcessor(BaseProcessor):
         signal_names,
         var,
         h_data,
-        h_bkg,
+        h_bkg_dict,
         parameter_value,
         nuisance_parameters,
         label,
@@ -430,7 +443,7 @@ class ForwardFoldingProcessor(BaseProcessor):
                 var,
                 parameter_value,
                 nuisance_parameters,
-                h_bkg,
+                h_bkg_dict,
             )
         )
         mc_values = signal_values + bkg_values
@@ -625,7 +638,10 @@ class ForwardFoldingProcessor(BaseProcessor):
             for var in self.unfold_vars:
                 cf.print_and_write_to_opened_file(f"\n    Fitting {var}", f_running_log)
                 h_data = self.build_reco_hist(f"h_data_{region}_{var}", data_events, var)
-                h_bkg = self.build_reco_hist(f"h_bkg_{region}_{var}", background_events, var)
+                h_bkg_dict = {
+                    key: self.build_reco_hist(f"h_{key}_{region}_{var}_{key}", events, var)
+                    for key, events in background_events.items()
+                }
 
                 bc_name = ob.get_bc_name_from_variable_name(var)
                 if self.verbosity >= 1:
@@ -639,7 +655,7 @@ class ForwardFoldingProcessor(BaseProcessor):
                         signal_names,
                         var,
                         h_data,
-                        h_bkg,
+                        h_bkg_dict,
                         NOMINAL_BC_VALUES[bc_name],
                         prefit_nps,
                         "prefit",
