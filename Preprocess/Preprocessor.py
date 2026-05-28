@@ -55,29 +55,29 @@ def filter_event(events: ak.Array, filter_log_dict: dict, is_Ztautau=False):
     raw_events['pipi_cut'] = flag_passes_pipi
     flags['pipi'] = flag_passes_pipi
 
-    rhorho_selection = HadHadSelections.RhoRhoSelection()
-    flag_passes_rhorho = apply_selection(raw_events, filter_log_dict, rhorho_selection, flag_passes_hadhad)
-    raw_events['rhorho_cut'] = flag_passes_rhorho
-    flags['rhorho'] = flag_passes_rhorho
+    # rhorho_selection = HadHadSelections.RhoRhoSelection()
+    # flag_passes_rhorho = apply_selection(raw_events, filter_log_dict, rhorho_selection, flag_passes_hadhad)
+    # raw_events['rhorho_cut'] = flag_passes_rhorho
+    # flags['rhorho'] = flag_passes_rhorho
 
-    for region_name, is_pion_positive in [('pirho', True), ('rhopi', False)]:
-        pirho_selection = HadHadSelections.PiRhoSelection(is_pion_positive)
-        flag_passes_pirho = apply_selection(raw_events, filter_log_dict, pirho_selection, flag_passes_hadhad)
-        raw_events[f'{region_name}_cut'] = flag_passes_pirho
-        flags[region_name] = flag_passes_pirho
+    # for region_name, is_pion_positive in [('pirho', True), ('rhopi', False)]:
+    #     pirho_selection = HadHadSelections.PiRhoSelection(is_pion_positive)
+    #     flag_passes_pirho = apply_selection(raw_events, filter_log_dict, pirho_selection, flag_passes_hadhad)
+    #     raw_events[f'{region_name}_cut'] = flag_passes_pirho
+    #     flags[region_name] = flag_passes_pirho
 
-    leplep_selection = LepLepSelections.LepLepSelection()
-    flag_passes_leplep = apply_selection(raw_events, filter_log_dict, leplep_selection, flag_passes_baseline)
+    # leplep_selection = LepLepSelections.LepLepSelection()
+    # flag_passes_leplep = apply_selection(raw_events, filter_log_dict, leplep_selection, flag_passes_baseline)
 
-    lepton_channel_selections = {
-        'mumu': LepLepSelections.MuMuSelection(),
-        'ee': LepLepSelections.EESelection(),
-        'emu': LepLepSelections.MuESelection(),
-    }
-    for channel, selection in lepton_channel_selections.items():
-        flag_passes = apply_selection(raw_events, filter_log_dict, selection, flag_passes_leplep)
-        raw_events[f'{channel}_cut'] = flag_passes
-        flags[channel] = flag_passes
+    # lepton_channel_selections = {
+    #     'mumu': LepLepSelections.MuMuSelection(),
+    #     'ee': LepLepSelections.EESelection(),
+    #     'emu': LepLepSelections.MuESelection(),
+    # }
+    # for channel, selection in lepton_channel_selections.items():
+    #     flag_passes = apply_selection(raw_events, filter_log_dict, selection, flag_passes_leplep)
+    #     raw_events[f'{channel}_cut'] = flag_passes
+    #     flags[channel] = flag_passes
 
     # Lephad sub-regions: 8 ordered (hadron-flavor x lepton-flavor x side)
     # combinations parented on the baseline selection.

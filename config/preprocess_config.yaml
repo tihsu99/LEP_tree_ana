@@ -1,5 +1,6 @@
 GlobalConfigs:
-  default_output_dir: "./20260512-dataset/"
+  # default_output_dir: "./20260512-dataset/"
+  default_output_dir: "./test-dataset/"
   max_input_slice_size_gb: 50
   num_workers: 200
   luminosity: &Luminosity 46.3 # pb^-1

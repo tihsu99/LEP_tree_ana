@@ -82,27 +82,31 @@ if __name__ == "__main__":
         dl_config_with_globals = copy.deepcopy(global_configs)
         dl_config_with_globals.update(dl_config)
 
-        input_files = expand_input_files(dl_config_with_globals.get("input_files", []))
-        if not input_files:
-            log.warning(f"No input files found for DataLoader {key}. Skipping.")
-            continue
+        # input_files = expand_input_files(dl_config_with_globals.get("input_files", []))
+        # if not input_files:
+        #     log.warning(f"No input files found for DataLoader {key}. Skipping.")
+        #     continue
 
-        input_slices, file_sizes = split_files_by_size(input_files, max_slice_size_bytes)
-        total_input_size = sum(file_sizes.values())
+        # input_slices, file_sizes = split_files_by_size(input_files, max_slice_size_bytes)
+        # total_input_size = sum(file_sizes.values())
 
 
-        if total_input_size > max_slice_size_bytes:
-            log.info(
-                f"DataLoader {key}: total input size {total_input_size / 1024**3:.2f} GB exceeds "
-                f"{max_slice_size_gb:.2f} GB. Splitting into {len(input_slices)} slices."
-            )
-        for slice_idx, input_slice in enumerate(input_slices):
-            slice_size = sum(file_sizes[file] for file in input_slice)
-            if slice_size > max_slice_size_bytes:
-                log.warning(
-                    f"DataLoader {key} slice {slice_idx} is {slice_size / 1024**3:.2f} GB, "
-                    "which exceeds the threshold because at least one file is larger than the slice limit."
-                )
+        # if total_input_size > max_slice_size_bytes:
+        #     log.info(
+        #         f"DataLoader {key}: total input size {total_input_size / 1024**3:.2f} GB exceeds "
+        #         f"{max_slice_size_gb:.2f} GB. Splitting into {len(input_slices)} slices."
+        #     )
+        # for slice_idx, input_slice in enumerate(input_slices):
+        #     slice_size = sum(file_sizes[file] for file in input_slice)
+        #     if slice_size > max_slice_size_bytes:
+        #         log.warning(
+        #             f"DataLoader {key} slice {slice_idx} is {slice_size / 1024**3:.2f} GB, "
+        #             "which exceeds the threshold because at least one file is larger than the slice limit."
+        #         )
+
+        for slice_idx in range(1):
+            input_slice = ['placeholder']
+            slice_size = 0
 
             slice_config = copy.deepcopy(dl_config_with_globals)
             slice_config["input_files"] = input_slice

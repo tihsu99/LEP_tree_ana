@@ -161,6 +161,7 @@ class ForwardFoldingProcessor(BaseProcessor):
                 f"h_ff_{region}_{signal_name}_{var}_{parameter_value:.5f}",
             )
             h_fake = response_matrix.Hfakes()
+            h_fake.Scale(signal_norm)
             folded.Add(h_fake)
             # Set folded histogram errors to the fake histogram errors to account for MC stat uncertainty in the folding (TODO: consider other sources of uncertainty in the folding, e.g. response matrix modeling uncertainty)
             for i in range(folded.GetNbinsX()):
@@ -193,11 +194,11 @@ class ForwardFoldingProcessor(BaseProcessor):
         for dl_name, dl in dl_dict.items():
             events = dl.data[region]
             events = events[events["flags_valid"] > 0]
-            mask_analysis_regino = (events['theta_cm'] > 0.6) & (events['mtautau'] > 80)
+            mask_analysis_region = (events['theta_cm'] > 0.6) & (events['mtautau'] > 80)
             if self.do_validation_region:
-                events = events[~mask_analysis_regino]
+                events = events[~mask_analysis_region]
             else:
-                events = events[mask_analysis_regino]
+                events = events[mask_analysis_region]
             if len(events) == 0:
                 continue
 
