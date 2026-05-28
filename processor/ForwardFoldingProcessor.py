@@ -30,16 +30,21 @@ class ForwardFoldingProcessor(BaseProcessor):
     def __init__(self, config, output_dir):
         super().__init__(config)
         self.config = config
+        self.asimov_data = config.get("asimov_data", True)
+        self.do_validation_region = config.get("do_validation_region", False)
+        outdir_suffix = ''
+        if self.do_validation_region:
+            self.asimov_data = False
+            outdir_suffix = '_VR'
         if "output_dir_name" in config:
-            output_dir = f"{output_dir}/{config['output_dir_name']}"
+            output_dir = f"{output_dir}/{config['output_dir_name']}{outdir_suffix}/"
         else:
-            output_dir = f"{output_dir}/forward_folding/"
+            output_dir = f"{output_dir}/forward_folding{outdir_suffix}/"
         self.output_dir = output_dir
         os.makedirs(self.output_dir, exist_ok=True)
 
         self.dict_region_to_signals = config.get("dict_region_to_signals", {})
         self.verbosity = config.get("verbosity", 0)
-        self.asimov_data = config.get("asimov_data", True)
         self.fit_parameter_bounds = config.get("fit_parameter_bounds", (-2.0, 2.0))
         self.nuisance_parameter_specs = self.build_nuisance_parameter_specs(
             config.get("nuisance_parameters")
@@ -72,6 +77,7 @@ class ForwardFoldingProcessor(BaseProcessor):
             self.config["processed_data_dir"],
             self.config["default_output_dir"],
             self.dict_region_to_signals,
+            do_validation_region=self.do_validation_region
         )
         self.unfold_vars = [
             obs for obs in self.response_manager.unfold_vars
@@ -187,8 +193,11 @@ class ForwardFoldingProcessor(BaseProcessor):
         for dl_name, dl in dl_dict.items():
             events = dl.data[region]
             events = events[events["flags_valid"] > 0]
-            events = events[events["theta_cm"] > 0.6]
-            events = events[events["mtautau"] > 80]
+            mask_analysis_regino = (events['theta_cm'] > 0.6) & (events['mtautau'] > 80)
+            if self.do_validation_region:
+                events = events[~mask_analysis_regino]
+            else:
+                events = events[mask_analysis_regino]
             if len(events) == 0:
                 continue
 

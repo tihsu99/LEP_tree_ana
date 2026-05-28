@@ -10,12 +10,12 @@ import ROOT
 
 
 class ResponseMatricesManager:
-    def __init__(self, data_dir, output_dir, dict_region_to_signals):
+    def __init__(self, data_dir, output_dir, dict_region_to_signals, do_validation_region=False):
         self.data_dir = data_dir
         self.output_dir = output_dir
-        self.path_response_matrices = f"{self.output_dir}/response_matrices/"
+        self.do_validation_region = do_validation_region
+        self.path_response_matrices = f"{self.output_dir}/response_matrices{'_VR' if self.do_validation_region else ''}/"
         self.dict_region_to_signals = dict_region_to_signals
-
         self.num_bins = unfold.get_num_bins()
         self.bin_edges = unfold.get_bin_edges()
         self.unfold_vars = [obs for obs in get_observable_names() if 'cos' in obs]
@@ -78,7 +78,13 @@ class ResponseMatricesManager:
         for signal_name in self.dict_region_to_signals.get(region, []):
             # mask for truth region and analysis region
             mask_truth_region = raw_events['truth_QI_region'] == 1
-            mask_analysis_region = (raw_events[f'{region}_cut'] == 1) & (raw_events['flags_valid'] > 0) & (raw_events['theta_cm'] > 0.6) & (raw_events['mtautau'] > 80)
+            mask_region = (raw_events[f'{region}_cut'] == 1) & (raw_events['flags_valid'] > 0)
+            mask_analysis_region = (raw_events['theta_cm'] > 0.6) & (raw_events['mtautau'] > 80)
+            if self.do_validation_region:
+                mask_analysis_region = mask_region & ~mask_analysis_region
+            else:
+                mask_analysis_region = mask_region & mask_analysis_region
+
             event_category = get_event_category_from_signal_name(signal_name)
             mask_target_signal = raw_events['event_category'] == event_category
 
