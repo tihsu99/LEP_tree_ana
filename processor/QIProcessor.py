@@ -1,3 +1,4 @@
+import json
 import numpy as np
 from BaseProcessor import BaseProcessor
 import DataLoader
@@ -7,7 +8,7 @@ import awkward as ak
 from utils.common_functions import print_and_write_to_opened_file
 from utils.plotter import do_control_plot
 from utils.tau_decay import get_event_category_from_signal_name
-from quantum.observables_builder import get_observable_names, derive_results, shift_SDM_element
+from quantum.observables_builder import get_observable_names, derive_results, shift_SDM_element, Hist, ValueWithUncertainty
 import quantum.observables_builder as ob
 import quantum.unfold as unfold
 from processor.ResponseMatricesManager import ResponseMatricesManager
@@ -61,12 +62,20 @@ class QIProcessor(BaseProcessor):
         self.dict_region_to_signals = config.get('dict_region_to_signals', {})
         self.verbosity = config.get('verbosity', 0)
         self.asimov_data = config.get('asimov_data', True)
-        
+
         # under development: unfolding results
         self.num_bins = unfold.get_num_bins()
         self.bin_edges = unfold.get_bin_edges()
         self.response_manager = ResponseMatricesManager(self.config['processed_data_dir'], self.config['default_output_dir'], self.dict_region_to_signals)
         self.unfold_vars = self.response_manager.unfold_vars
+
+        # Unfolding method configuration
+        self.unfold_niter = config.get('unfold_niter', 4)
+        # "analytic" (default, backward-compatible) or "bootstrap"
+        self.uncertainty_method = config.get('uncertainty_method', 'analytic')
+        self.n_bootstrap_toys = config.get('n_bootstrap_toys', 500)
+        self.bootstrap_seed = config.get('bootstrap_seed', 12345)
+
         self.initialize()
 
     def initialize(self):
@@ -151,69 +160,144 @@ class QIProcessor(BaseProcessor):
                     element_name, variation = dl_dict[signal_name].current_variation
                     truth_weight = shift_SDM_element(truth_events, element_name=element_name, variation=variation)
 
-                # unfold the target variables
-                unfold_histograms = {}
+                # ----- Build per-variable caches: data histogram, bkg histogram,
+                #       response matrix, truth histogram -----
+                var_cache = {}
                 truth_histograms = {}
+                analyzing_power_a = float(truth_events['analyzing_power_a'][0])
+                analyzing_power_b = float(truth_events['analyzing_power_b'][0])
+
                 for var in self.unfold_vars:
-                    print(f"Unfolding {var}...")
-
-                    # apply weight sf
-                    # weight_data = weight_data * np.concatenate([ak.to_numpy(events[f'{var}_reweight_sf'], allow_missing=False) for events in data_events])
-                    # weight_bkg = weight_bkg * np.concatenate([ak.to_numpy(events[f'{var}_reweight_sf'], allow_missing=False) for events in background_events])
-                    # weight_signal = weight_signal * np.concatenate([ak.to_numpy(events[f'{var}_reweight_sf'], allow_missing=False) for events in signal_events])
-
-                    # unfold the variable
-                    # get binned_vars and weights for both data and background to be unfolded
                     binned_var_data = np.concatenate([self.get_binned_observable(var, events) for events in data_events])
                     h_measure_data = unfold.build_TH1D(f"h_{var}_data", binned_var_data, num_bins=self.num_bins, weight=weight_data)
-
                     binned_var_bkg = np.concatenate([self.get_binned_observable(var, events) for events in background_events])
                     h_measure_bkg = unfold.build_TH1D(f"h_{var}_bkg", binned_var_bkg, num_bins=self.num_bins, weight=weight_bkg)
 
-                    # set bin error to sqrt of bin content to mimic Poisson uncertainty for asimov data
                     if self.asimov_data:
                         for i in range(1, h_measure_data.GetNbinsX() + 1):
                             content = h_measure_data.GetBinContent(i)
-                            h_measure_data.SetBinContent(i, content)
-                            error = np.sqrt(content)
-                            h_measure_data.SetBinError(i, error)
-                    h_measure = h_measure_data.Clone(f"h_{var}_measure")
-                    h_measure.Add(h_measure_bkg, -1.0)
+                            h_measure_data.SetBinError(i, np.sqrt(content))
 
-                    # # uncomment the following lines to only unfold the signal component (for testing purpose)
-                    # binned_var_signal = np.concatenate([self.get_binned_observable(var, events) for events in signal_events])
-                    # h_measure_signal = unfold.build_TH1D(f"h_{var}_signal", binned_var_signal, num_bins=self.num_bins, weight=weight_signal)
-                    # h_measure = h_measure_signal
+                    # Asimov counts (Poisson mean per bin) for bootstrap
+                    lambda_var = np.array([h_measure_data.GetBinContent(i) for i in range(1, self.num_bins + 1)])
+                    bkg_arr = np.array([h_measure_bkg.GetBinContent(i) for i in range(1, self.num_bins + 1)])
 
                     response_matrix = self.response_manager.get_response_matrix(region, signal_name, var)
-                    unfold_result = ROOT.RooUnfoldBayes(response_matrix, h_measure, niter=4, handleFakes=True).Hunfold(2)
-                    # h_fakes = response_matrix.Hfakes()
-                    # h_measure.Add(h_fakes, -1.0)
-                    # unfold_result = ROOT.RooUnfoldBayes(response_matrix, h_measure, niter=10, handleFakes=False).Hunfold(2)
-                    # unfold_result = ROOT.RooUnfoldSvd(response_matrix, h_measure, 5).Hunfold(2)
 
-                    # build truth distribution using truth region events for comparison
                     var_truth_binned = self.get_binned_observable(f'truth_{var}', truth_events)
                     h_truth = unfold.build_TH1D(f"h_{var}_truth", var_truth_binned, num_bins=self.num_bins, weight=truth_weight)
-
-                    # plot the results
-                    unfold.plot_unfolded_results(unfold_result, save_path=f"{output_dir_unfold}/{var}_unfold.pdf", h_truth=h_truth, h_reco=h_measure, var_name=var)
-
-                    unfold_histograms[var] = unfold.build_Hist_from_TH1D(unfold_result, bin_edges=self.bin_edges)
                     truth_histograms[var] = unfold.build_Hist_from_TH1D(h_truth, bin_edges=self.bin_edges)
 
-                # derive quantum results using unfolded histograms
-                analyzing_power_a = truth_events['analyzing_power_a'][0]
-                analyzing_power_b = truth_events['analyzing_power_b'][0]
+                    var_cache[var] = {
+                        "h_measure_data": h_measure_data,
+                        "h_measure_bkg": h_measure_bkg,
+                        "lambda": lambda_var,
+                        "bkg_arr": bkg_arr,
+                        "response": response_matrix,
+                        "h_truth": h_truth,
+                    }
+
+                # ----- Helper: unfold all variables and derive results -----
+                def _unfold_and_derive(var_cache, toy_counts_dict=None):
+                    """Unfold all variables and return (BC_matrices, quantum_results).
+                    If toy_counts_dict is None, use the original h_measure_data.
+                    Otherwise, use toy_counts_dict[var] as the data histogram contents."""
+                    hists = {}
+                    for var in self.unfold_vars:
+                        c = var_cache[var]
+                        if toy_counts_dict is not None:
+                            h_data_toy = ROOT.TH1D(f"h_{var}_toy", "", self.num_bins, -0.5, self.num_bins - 0.5)
+                            h_data_toy.SetDirectory(0)
+                            for i, v in enumerate(toy_counts_dict[var]):
+                                h_data_toy.SetBinContent(i + 1, float(v))
+                                h_data_toy.SetBinError(i + 1, float(np.sqrt(v)))
+                            h_measure = h_data_toy.Clone(f"h_{var}_measure_toy")
+                            h_measure.SetDirectory(0)
+                            h_measure.Add(c["h_measure_bkg"], -1.0)
+                        else:
+                            h_measure = c["h_measure_data"].Clone(f"h_{var}_measure")
+                            h_measure.Add(c["h_measure_bkg"], -1.0)
+
+                        unfold_result = ROOT.RooUnfoldBayes(c["response"], h_measure, niter=self.unfold_niter, handleFakes=True).Hunfold(2)
+                        unfold_result.SetDirectory(0)
+                        hists[var] = unfold.build_Hist_from_TH1D(unfold_result, bin_edges=self.bin_edges)
+                        del unfold_result, h_measure
+                    return derive_results(hists, analyzing_power_a=analyzing_power_a, analyzing_power_b=analyzing_power_b)
+
+                # ----- Single-shot unfold (always done, for central value + plots) -----
+                print_and_write_to_opened_file(f"  Single-shot unfold (niter={self.unfold_niter})...", f_running_log)
+                unfold_histograms = {}
+                for var in self.unfold_vars:
+                    c = var_cache[var]
+                    h_measure = c["h_measure_data"].Clone(f"h_{var}_measure")
+                    h_measure.Add(c["h_measure_bkg"], -1.0)
+                    unfold_result = ROOT.RooUnfoldBayes(c["response"], h_measure, niter=self.unfold_niter, handleFakes=True).Hunfold(2)
+                    unfold.plot_unfolded_results(unfold_result, save_path=f"{output_dir_unfold}/{var}_unfold.pdf", h_truth=c["h_truth"], h_reco=h_measure, var_name=var)
+                    unfold_histograms[var] = unfold.build_Hist_from_TH1D(unfold_result, bin_edges=self.bin_edges)
+
                 unfolded_BC_matrices, unfolded_quantum_results = derive_results(unfold_histograms, analyzing_power_a=analyzing_power_a, analyzing_power_b=analyzing_power_b)
                 truth_BC_matrices, truth_quantum_results = derive_results(truth_histograms, analyzing_power_a=analyzing_power_a, analyzing_power_b=analyzing_power_b)
+
+                # ----- Bootstrap (if enabled) -----
+                if self.uncertainty_method == 'bootstrap':
+                    print_and_write_to_opened_file(
+                        f"  Running bootstrap ({self.n_bootstrap_toys} toys, seed={self.bootstrap_seed})...", f_running_log)
+                    rng = np.random.default_rng(self.bootstrap_seed)
+                    from collections import defaultdict
+                    boot_values = defaultdict(list)
+
+                    for itoy in range(self.n_bootstrap_toys):
+                        if itoy % max(1, self.n_bootstrap_toys // 10) == 0:
+                            print(f"    toy {itoy}/{self.n_bootstrap_toys}")
+                        toy_counts = {}
+                        for var in self.unfold_vars:
+                            lam = var_cache[var]["lambda"]
+                            toy_counts[var] = rng.poisson(np.maximum(lam, 0.0))
+                        try:
+                            bc_toy, q_toy = _unfold_and_derive(var_cache, toy_counts_dict=toy_counts)
+                            for k, v in {**bc_toy, **q_toy}.items():
+                                boot_values[k].append(v.value)
+                        except Exception:
+                            pass
+
+                    # Replace the analytic uncertainties with bootstrap σ
+                    for k in list(unfolded_BC_matrices.keys()):
+                        if k in boot_values and len(boot_values[k]) > 10:
+                            arr = np.array(boot_values[k])
+                            arr = arr[np.isfinite(arr)]
+                            sigma_boot = float(np.std(arr, ddof=1))
+                            central = unfolded_BC_matrices[k].value
+                            unfolded_BC_matrices[k] = ValueWithUncertainty(value=central, err_up=sigma_boot, err_down=sigma_boot)
+
+                    for k in list(unfolded_quantum_results.keys()):
+                        if k in boot_values and len(boot_values[k]) > 10:
+                            arr = np.array(boot_values[k])
+                            arr = arr[np.isfinite(arr)]
+                            sigma_boot = float(np.std(arr, ddof=1))
+                            central = unfolded_quantum_results[k].value
+                            unfolded_quantum_results[k] = ValueWithUncertainty(value=central, err_up=sigma_boot, err_down=sigma_boot)
+
+                    # Save detailed bootstrap output
+                    boot_out = {}
+                    for k, vals in boot_values.items():
+                        arr = np.array(vals); arr = arr[np.isfinite(arr)]
+                        boot_out[k] = {"mean": float(np.mean(arr)), "median": float(np.median(arr)),
+                                        "sigma_boot": float(np.std(arr, ddof=1)), "n_valid": len(arr)}
+                    boot_path = f"{output_dir_unfold}/bootstrap_results.json"
+                    with open(boot_path, 'w') as f_boot:
+                        json.dump({"n_toys": self.n_bootstrap_toys, "seed": self.bootstrap_seed,
+                                   "niter": self.unfold_niter, "results": boot_out}, f_boot, indent=2)
+                    print_and_write_to_opened_file(f"  Bootstrap results saved to {boot_path}", f_running_log)
+
+                # ----- Print results -----
+                label_suffix = " (bootstrap σ)" if self.uncertainty_method == 'bootstrap' else " (analytic σ)"
                 ob.print_results(f_results, unfolded_BC_matrices)
                 ob.print_results(f_results, unfolded_quantum_results)
 
-                for res_type, results in zip(['Unfolded', 'Truth'], [unfolded_BC_matrices, truth_BC_matrices]):
+                for res_type, results in zip([f'Unfolded{label_suffix}', 'Truth'], [unfolded_BC_matrices, truth_BC_matrices]):
                     ob.print_results(f_running_log, results, label=f"{res_type} B and C matrices")
 
-                for res_type, results in zip(['Unfolded', 'Truth'], [unfolded_quantum_results, truth_quantum_results]):
+                for res_type, results in zip([f'Unfolded{label_suffix}', 'Truth'], [unfolded_quantum_results, truth_quantum_results]):
                     ob.print_results(f_running_log, results, label=f"{res_type} Quantum results")
 
         f_results.close()
