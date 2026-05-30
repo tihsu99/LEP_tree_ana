@@ -49,6 +49,7 @@ class ForwardFoldingProcessor(BaseProcessor):
         self.nuisance_parameter_specs = self.build_nuisance_parameter_specs(
             config.get("nuisance_parameters")
         )
+        self.map_samples_to_nuisance_parameters = self.build_map_samples_to_nuisance_parameters()
         self.include_gamma_nuisance = bool(
             config.get("include_gamma_nuisance", config.get("include_mc_stat_nuisance", True))
         )
@@ -90,13 +91,13 @@ class ForwardFoldingProcessor(BaseProcessor):
     def build_nuisance_parameter_specs(self, nuisance_config):
         if nuisance_config is None:
             nuisance_config = {
-                "norm_all": {"initial_value": 0.0, "fit": True, "constraint_sigma": 0.2, "samples": ("all",)},
-                "norm_Ztautau": {"initial_value": 0.0, "fit": True, "constraint_sigma": 0.2, "samples": ("Ztautau",)},
-                "norm_Zll": {"initial_value": 0.0, "fit": True, "constraint_sigma": 0.2, "samples": ("Zll",)},
-                "norm_Zqq": {"initial_value": 0.0, "fit": True, "constraint_sigma": 0.2, "samples": ("Zqq",)},
-                "br_unc_Ztautau_pipi": {"initial_value": 0.0, "fit": True, "constraint_sigma": 0.1, "samples": ("Ztautau_pipi",)},
-                "br_unc_Ztautau_pirho": {"initial_value": 0.0, "fit": True, "constraint_sigma": 0.1, "samples": ("Ztautau_pirho", "Ztautau_rhopi")},
-                "br_unc_Ztautau_mumu": {"initial_value": 0.0, "fit": True, "constraint_sigma": 0.1, "samples": ("Ztautau_mumu",)},
+                "theta_all": {"initial_value": 0.0, "fit": True, "constraint_sigma": 0.2, "samples": ("all",)},
+                "theta_Ztautau": {"initial_value": 0.0, "fit": True, "constraint_sigma": 0.2, "samples": ("Ztautau",)},
+                "theta_Zll": {"initial_value": 0.0, "fit": True, "constraint_sigma": 0.2, "samples": ("Zll",)},
+                "theta_Zqq": {"initial_value": 0.0, "fit": True, "constraint_sigma": 0.2, "samples": ("Zqq",)},
+                "theta_Ztautau_pipi": {"initial_value": 0.0, "fit": True, "constraint_sigma": 0.1, "samples": ("Ztautau_pipi",)},
+                "theta_Ztautau_pirho": {"initial_value": 0.0, "fit": True, "constraint_sigma": 0.1, "samples": ("Ztautau_pirho", "Ztautau_rhopi")},
+                "theta_Ztautau_mumu": {"initial_value": 0.0, "fit": True, "constraint_sigma": 0.1, "samples": ("Ztautau_mumu",)},
             }
 
         specs = []
@@ -147,6 +148,14 @@ class ForwardFoldingProcessor(BaseProcessor):
             
         return specs
 
+    def build_map_samples_to_nuisance_parameters(self):
+        sample_to_nps = {}
+        for spec in self.nuisance_parameter_specs:
+            for target_sample in spec.samples:
+                resolved_target = str(target_sample)
+                sample_to_nps.setdefault(resolved_target, []).append(spec)
+        return sample_to_nps
+
     def get_binned_observable(self, var, events):
         var_values = ak.to_numpy(events[var], allow_missing=False)
         binned_var = unfold.bin_variable(var_values, self.bin_edges)
@@ -158,18 +167,11 @@ class ForwardFoldingProcessor(BaseProcessor):
         folded.SetDirectory(0)
         return folded
 
-    @staticmethod
-    def sample_matches_nuisance_spec(sample_name, spec):
-        for target_sample in spec.samples:
-            resolved_target = str(target_sample)
-            if resolved_target.lower() == "all":
-                return True
-            if sample_name == resolved_target:
-                return True
-            if (sample_name == resolved_target) or \
-                (sample_name.startswith('Ztautau') and resolved_target=='Ztautau'):
-                return True
-        return False
+    def get_np_specs_for_sample(self, sample_name):
+        np_specs = self.map_samples_to_nuisance_parameters.get('all', []) + self.map_samples_to_nuisance_parameters.get(sample_name, [])
+        if sample_name.startswith('Ztautau'):
+            np_specs += self.map_samples_to_nuisance_parameters.get('Ztautau', [])
+        return np_specs
 
     @staticmethod
     def build_nuisance_parameter_values(nuisance_parameter_specs):
@@ -181,14 +183,9 @@ class ForwardFoldingProcessor(BaseProcessor):
 
     def get_sample_scale_factor(self, sample_name, nuisance_parameters):
         sf = 1.0
-        for spec in self.nuisance_parameter_specs:
-            if len(spec.samples) == 0 or spec.constraint_type == "gamma":
-                continue
-            if not self.sample_matches_nuisance_spec(sample_name, spec):
-                continue
-            nuisance_value = float(
-                nuisance_parameters.get(spec.name, spec.initial_value)
-            )
+        np_specs = self.get_np_specs_for_sample(sample_name)
+        for spec in np_specs:
+            nuisance_value = float(nuisance_parameters.get(spec.name, spec.initial_value))
             sf *= 1.0 + nuisance_value * float(spec.constraint_sigma)
         return max(sf, 1e-12)
 
@@ -235,7 +232,6 @@ class ForwardFoldingProcessor(BaseProcessor):
                 bin_edges=self.bin_edges,
                 bc_value=parameter_value,
             )
-            truth_hist = truth_hist
 
             truth_hist = unfold.build_TH1D(f"h_truth_{region}_{signal_name}_{var}_{parameter_value:.5f}", var=np.arange(self.num_bins), num_bins=self.num_bins, weight=truth_hist)
             truth_hist.SetDirectory(0)
@@ -247,7 +243,7 @@ class ForwardFoldingProcessor(BaseProcessor):
                 truth_hist,
                 f"h_ff_{region}_{signal_name}_{var}_{parameter_value:.5f}",
             )
-            h_fake = response_matrix.Hfakes()
+            h_fake = response_matrix.Hfakes().Clone(f"h_fake_{region}_{signal_name}_{var}_{parameter_value:.5f}")
             h_fake.Scale(sample_sf)
             folded.Add(h_fake)
             # Set folded histogram errors to the fake histogram errors to account for MC stat uncertainty in the folding (TODO: consider other sources of uncertainty in the folding, e.g. response matrix modeling uncertainty)

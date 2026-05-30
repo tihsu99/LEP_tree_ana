@@ -359,14 +359,12 @@ class SinglePOIFitter:
     @staticmethod
     def gamma_constraint_neg2_log_likelihood(
         gamma_value,
-        parameter_initial_value,
         constraint_sigma,
     ):
         if constraint_sigma is None or constraint_sigma <= 0:
             return 0.0
-        if gamma_value <= 0 or parameter_initial_value <= 0:
+        if gamma_value <= 0:
             return 1e100
-        assert parameter_initial_value == 1.0, "The gamma constraint implementation currently assumes the initial value is 1.0, but got {}".format(parameter_initial_value)
 
         beta = 1 / (constraint_sigma ** 2)
         # Poisson(beta | gamma*beta) with beta = 1/rel_unc^2 leads to this form of the constraint on gamma
@@ -392,12 +390,11 @@ class SinglePOIFitter:
             return cls.gaussian_constraint_neg2_log_likelihood(
                 parameter_value,
                 spec.initial_value,
-                spec.constraint_sigma,
+                1,
             )
         if constraint_type == "gamma":
             return cls.gamma_constraint_neg2_log_likelihood(
                 parameter_value,
-                spec.initial_value,
                 spec.constraint_sigma,
             )
         raise ValueError(f"Unknown nuisance constraint type: {spec.constraint_type}")
