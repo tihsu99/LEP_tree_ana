@@ -538,8 +538,15 @@ class ForwardFoldingProcessor(BaseProcessor):
         if self.asimov_data:
             data_errors = np.sqrt(np.clip(data_values, 0, None))
 
-        # evaluate difference between data and MC
-        dist = np.linalg.norm(data_values - mc_values)
+        # chi2 between data and MC, using data and MC uncertainties added in quadrature
+        chi2 = np.sum(
+            np.divide(
+                (data_values - mc_values) ** 2,
+                data_errors**2 + mc_errors**2,
+                out=np.full_like(data_values, np.inf, dtype=float),
+                where=(data_errors > 0) | (mc_errors > 0),
+            )
+        )
 
         x = np.arange(self.num_bins)
         plot_bin_edges = np.arange(self.num_bins + 1) - 0.5
@@ -555,7 +562,7 @@ class ForwardFoldingProcessor(BaseProcessor):
         upper = np.concatenate([mc_values + mc_errors, [mc_values[-1] + mc_errors[-1]]])
         ax.fill_between(plot_bin_edges, lower, upper, alpha=0.4, color="black", step="post", linewidth=0)
         ax.set_ylabel("Events")
-        ax.set_title(f"{region} {label}: {bc_name}={parameter_value:.4f}. dist(data, MC) = {dist:.5f}")
+        ax.set_title(f"{region} {label}: {bc_name}={parameter_value:.4f}. chi2 = {chi2:.2f}")
         ax.legend()
         ax.grid(alpha=0.25)
 
