@@ -33,6 +33,9 @@ class ForwardFoldingProcessor(BaseProcessor):
         self.do_validation_region = config.get("do_validation_region", False)
         self.asimov_data = config.get("asimov_data", not self.do_validation_region)
         # self.asimov_data = True
+        # Generate toy data. Higher priority than asimov_data if both are enabled.
+        self.toy_data = config.get("toy_data", False)
+        self.real_data = not (self.asimov_data or self.toy_data)
 
         outdir_suffix = '_VR' if self.do_validation_region else ''
         if "output_dir_name" in config:
@@ -296,8 +299,20 @@ class ForwardFoldingProcessor(BaseProcessor):
             elif is_mc:
                 background_events.setdefault(dl_name, []).append(events)
 
-            if (dl.is_data and not self.asimov_data) or (self.asimov_data and is_mc):
+            if (dl.is_data and self.real_data) or ((not self.real_data) and is_mc):
                 data_events.append(events)
+
+        if self.toy_data:
+            rng = np.random.default_rng(seed=42)
+
+            new_data_events = []
+            for events in data_events:
+                data_weights = ak.to_numpy(events["weight"], allow_missing=False)
+                toy_data_counts = rng.poisson(lam=data_weights)
+                toy_events = events[toy_data_counts > 0]
+                toy_events['weight'] = ak.from_numpy(toy_data_counts[toy_data_counts > 0].astype(float))
+                new_data_events.append(toy_events)
+            data_events = new_data_events
 
         return signal_events, background_events, data_events
 
