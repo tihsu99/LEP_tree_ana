@@ -30,12 +30,11 @@ class ForwardFoldingProcessor(BaseProcessor):
     def __init__(self, config, output_dir):
         super().__init__(config)
         self.config = config
-        self.asimov_data = config.get("asimov_data", True)
         self.do_validation_region = config.get("do_validation_region", False)
-        outdir_suffix = ''
-        if self.do_validation_region:
-            self.asimov_data = False
-            outdir_suffix = '_VR'
+        self.asimov_data = config.get("asimov_data", not self.do_validation_region)
+        # self.asimov_data = True
+
+        outdir_suffix = '_VR' if self.do_validation_region else ''
         if "output_dir_name" in config:
             output_dir = f"{output_dir}/{config['output_dir_name']}{outdir_suffix}/"
         else:
@@ -327,15 +326,15 @@ class ForwardFoldingProcessor(BaseProcessor):
         return signal_values + background_values
 
     @staticmethod
-    def get_gamma_nuisance_name(component_name, bin_idx):
-        return f"gamma_{component_name}_bin_{bin_idx}"
+    def get_gamma_nuisance_name(region_name, bin_idx):
+        return f"gamma_{region_name}_bin_{bin_idx}"
 
-    def apply_gamma_nuisance(self, values, errors, nuisance_parameters, component_name):
+    def apply_gamma_nuisance(self, values, errors, nuisance_parameters, region_name):
         scaled_values = np.asarray(values, dtype=float).copy()
         scaled_errors = None if errors is None else np.asarray(errors, dtype=float).copy()
 
         for bin_idx in range(len(scaled_values)):
-            gamma_name = self.get_gamma_nuisance_name(component_name, bin_idx)
+            gamma_name = self.get_gamma_nuisance_name(region_name, bin_idx)
             gamma_value = float(nuisance_parameters.get(gamma_name, 1.0))
             scaled_values[bin_idx] *= gamma_value
             if scaled_errors is not None:
@@ -367,7 +366,7 @@ class ForwardFoldingProcessor(BaseProcessor):
             signal_hist.values,
             signal_hist.errors,
             nuisance_parameters,
-            "signal",
+            region,
         )
 
         h_bkg = self.build_expected_bkg_hist(h_bkg_dict, nuisance_parameters)
@@ -376,51 +375,46 @@ class ForwardFoldingProcessor(BaseProcessor):
             bkg_hist.values,
             bkg_hist.errors,
             nuisance_parameters,
-            "background",
+            region,
         )
         return signal_values, signal_errors, bkg_values, bkg_errors
 
-    def build_gamma_nuisance_specs(self, signal_hist, background_hist):
+    def build_gamma_nuisance_specs(self, hist, region_name):
         if not self.include_gamma_nuisance:
             return []
 
         gamma_specs = []
-        component_inputs = (
-            ("signal", signal_hist.values, signal_hist.errors),
-            ("background", background_hist.values, background_hist.errors),
+        values = np.asarray(hist.values, dtype=float)
+        errors = np.asarray(hist.errors, dtype=float)
+        relative_uncertainties = np.divide(
+            errors,
+            values,
+            out=np.zeros_like(errors, dtype=float),
+            where=values > 0,
         )
-        for component_name, values, errors in component_inputs:
-            values = np.asarray(values, dtype=float)
-            errors = np.asarray(errors, dtype=float)
-            relative_uncertainties = np.divide(
-                errors,
-                values,
-                out=np.zeros_like(errors, dtype=float),
-                where=values > 0,
-            )
-            for bin_idx, (value, rel_unc) in enumerate(
-                zip(values, relative_uncertainties)
-            ):
-                if value <= 0 or rel_unc <= self.gamma_rel_uncertainty_threshold:
-                    continue
-                if not np.isfinite(rel_unc) or rel_unc <= 0:
-                    continue
+        for bin_idx, (value, rel_unc) in enumerate(
+            zip(values, relative_uncertainties)
+        ):
+            if value <= 0 or rel_unc <= self.gamma_rel_uncertainty_threshold:
+                continue
+            if not np.isfinite(rel_unc) or rel_unc <= 0:
+                continue
 
-                lower_bound = max(1e-6, 1.0 - self.gamma_constraint_nsigmas * rel_unc)
-                upper_bound = 1.0 + self.gamma_constraint_nsigmas * rel_unc
-                if upper_bound <= lower_bound:
-                    upper_bound = lower_bound + 1e-6
+            lower_bound = max(1e-6, 1.0 - self.gamma_constraint_nsigmas * rel_unc)
+            upper_bound = 1.0 + self.gamma_constraint_nsigmas * rel_unc
+            if upper_bound <= lower_bound:
+                upper_bound = lower_bound + 1e-6
 
-                gamma_specs.append(
-                    NuisanceParameterSpec(
-                        name=self.get_gamma_nuisance_name(component_name, bin_idx),
-                        initial_value=1.0,
-                        bounds=(lower_bound, upper_bound),
-                        fit=True,
-                        constraint_sigma=float(rel_unc),
-                        constraint_type="gamma",
-                    )
+            gamma_specs.append(
+                NuisanceParameterSpec(
+                    name=self.get_gamma_nuisance_name(region_name, bin_idx),
+                    initial_value=1.0,
+                    bounds=(lower_bound, upper_bound),
+                    fit=True,
+                    constraint_sigma=float(rel_unc),
+                    constraint_type="gamma",
                 )
+            )
         return gamma_specs
 
     def build_observable_nuisance_parameter_specs(
@@ -447,13 +441,13 @@ class ForwardFoldingProcessor(BaseProcessor):
             NOMINAL_BC_VALUES[bc_name],
             nominal_nuisance_parameters,
         )
-        signal_hist = unfold.build_Hist_from_TH1D(h_signal)
-        background_hist = unfold.build_Hist_from_TH1D(
-            self.build_expected_bkg_hist(h_bkg_dict, nominal_nuisance_parameters)
-        )
+        h_bkg = self.build_expected_bkg_hist(h_bkg_dict, nominal_nuisance_parameters)
+        h_total = h_signal.Clone("h_total")
+        h_total.Add(h_bkg)
+        sum_hist = unfold.build_Hist_from_TH1D(h_total)
+        
         return list(self.nuisance_parameter_specs) + self.build_gamma_nuisance_specs(
-            signal_hist,
-            background_hist,
+            sum_hist, region
         )
 
     def fit_observable(self, region, signal_names, var, h_data, h_bkg_dict):
