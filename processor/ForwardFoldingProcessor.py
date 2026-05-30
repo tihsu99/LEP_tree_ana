@@ -38,6 +38,10 @@ class ForwardFoldingProcessor(BaseProcessor):
         self.real_data = not (self.asimov_data or self.toy_data)
 
         outdir_suffix = '_VR' if self.do_validation_region else ''
+        if self.toy_data:
+            outdir_suffix += '_toydata'
+        elif self.asimov_data:
+            outdir_suffix += '_asimovdata'
         if "output_dir_name" in config:
             output_dir = f"{output_dir}/{config['output_dir_name']}{outdir_suffix}/"
         else:
@@ -471,7 +475,7 @@ class ForwardFoldingProcessor(BaseProcessor):
         data_values, data_errors = data_hist.values, data_hist.errors
 
         # Prepare data errors: use Poisson if no error info or Asimov is enabled
-        if self.asimov_data:
+        if not self.real_data:
             data_errors = np.sqrt(np.clip(data_values, 0, None))
 
         observable_nuisance_parameter_specs = self.build_observable_nuisance_parameter_specs(
@@ -535,7 +539,7 @@ class ForwardFoldingProcessor(BaseProcessor):
         mc_values = signal_values + bkg_values
         mc_errors = np.hypot(signal_errors, bkg_errors)
 
-        if self.asimov_data:
+        if not self.real_data:
             data_errors = np.sqrt(np.clip(data_values, 0, None))
 
         # chi2 between data and MC, using data and MC uncertainties added in quadrature
@@ -562,7 +566,7 @@ class ForwardFoldingProcessor(BaseProcessor):
         upper = np.concatenate([mc_values + mc_errors, [mc_values[-1] + mc_errors[-1]]])
         ax.fill_between(plot_bin_edges, lower, upper, alpha=0.4, color="black", step="post", linewidth=0)
         ax.set_ylabel("Events")
-        ax.set_title(f"{region} {label}: {bc_name}={parameter_value:.4f}. chi2 = {chi2:.2f}")
+        ax.set_title(f"{region} {label}: {bc_name}={parameter_value:.4f}. chi2/ndf = {chi2/np.sum((data_errors>0) | (mc_errors>0) ):.2f}")
         ax.legend()
         ax.grid(alpha=0.25)
 
