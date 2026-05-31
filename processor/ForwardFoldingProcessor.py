@@ -541,16 +541,21 @@ class ForwardFoldingProcessor(BaseProcessor):
 
         if not self.real_data:
             data_errors = np.sqrt(np.clip(data_values, 0, None))
+        
+        # Avoid cases where data error is zero but MC is non-zero
+        data_error = np.where(data_values > 0, data_errors, mc_values**0.5)
 
         # chi2 between data and MC, using data and MC uncertainties added in quadrature
+        mask = (data_errors > 0) | (mc_errors > 0)
         chi2 = np.sum(
             np.divide(
                 (data_values - mc_values) ** 2,
-                data_errors**2 + mc_errors**2,
-                out=np.full_like(data_values, np.inf, dtype=float),
-                where=(data_errors > 0) | (mc_errors > 0),
+                data_error**2 + mc_errors**2,
+                out=np.full_like(data_values, 0, dtype=float),
+                where=mask,
             )
         )
+        chi2_ndf = chi2 / np.sum(mask)
 
         x = np.arange(self.num_bins)
         plot_bin_edges = np.arange(self.num_bins + 1) - 0.5
@@ -566,7 +571,7 @@ class ForwardFoldingProcessor(BaseProcessor):
         upper = np.concatenate([mc_values + mc_errors, [mc_values[-1] + mc_errors[-1]]])
         ax.fill_between(plot_bin_edges, lower, upper, alpha=0.4, color="black", step="post", linewidth=0)
         ax.set_ylabel("Events")
-        ax.set_title(f"{region} {label}: {bc_name}={parameter_value:.4f}. chi2/ndf = {chi2/np.sum((data_errors>0) | (mc_errors>0) ):.2f}")
+        ax.set_title(f"{region} {label}: {bc_name}={parameter_value:.4f}. chi2/ndf = {chi2_ndf:.2f}")
         ax.legend()
         ax.grid(alpha=0.25)
 
